@@ -34,6 +34,7 @@ if __package__:
     from .manual_commands import ManualCommandsMixin
     from .model_settings import ModelSettingsMixin
     from .reading import ReadingService
+    from .reading_chat import ReadingChatMixin
     from .reading_tests import ReadingTestMixin
     from .renderer import ChartRenderError, LiuyaoImageRenderer
     from .reply_policy import (
@@ -68,6 +69,7 @@ else:  # pragma: no cover - direct local execution
     from manual_commands import ManualCommandsMixin
     from model_settings import ModelSettingsMixin
     from reading import ReadingService
+    from reading_chat import ReadingChatMixin
     from reading_tests import ReadingTestMixin
     from renderer import ChartRenderError, LiuyaoImageRenderer
     from reply_policy import (
@@ -148,6 +150,7 @@ def _reply_card_chain(sender_id: str, image_path: str) -> list[Any]:
 class LiuyaoPlugin(
     AdminPageMixin,
     LeaderboardMixin,
+    ReadingChatMixin,
     ReadingTestMixin,
     InterpretationWorkshopMixin,
     InterpretationMixin,
@@ -199,6 +202,7 @@ class LiuyaoPlugin(
         self._workshop_busy: set[str] = set()
         self._workshop_history = None
         self._reading_test_tasks: set[asyncio.Task] = set()
+        self._reading_chat_tasks: set[asyncio.Task] = set()
         self._register_admin_page()
         logger.info("liuyao：已加载 64 卦与 384 条基础爻辞")
 
@@ -213,6 +217,10 @@ class LiuyaoPlugin(
             self._workshop_versions()
         except Exception as exc:
             logger.warning("liuyao：加载提示词版本历史失败，打开解卦优化时将重试：%r", exc)
+        try:
+            self._reading_chat_store(create=False)
+        except Exception as exc:
+            logger.warning("liuyao：加载后台解卦对话失败，打开页面时将重试：%r", exc)
 
     # ------------------------------------------------------------------
     # 两条等价根指令：自由文本与保留子命令都由插件统一分派。
@@ -1752,7 +1760,10 @@ class LiuyaoPlugin(
 
     async def terminate(self):
         self._admin_page_active = False
-        tasks = list(getattr(self, "_reading_test_tasks", ()))
+        tasks = [
+            *getattr(self, "_reading_test_tasks", ()),
+            *getattr(self, "_reading_chat_tasks", ()),
+        ]
         for task in tasks:
             task.cancel()
         if tasks:

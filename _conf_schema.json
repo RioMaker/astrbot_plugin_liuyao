@@ -178,14 +178,14 @@
     "description": "AstrBot 管理员预审模型（留空继承通用设置）",
     "default": "",
     "_special": "select_provider",
-    "hint": "仅 AstrBot 管理员起卦、复解和 /六爻test 使用；QQ 群主或群管理员身份不生效。留空继承起卦预审模型，通用设置也留空时跟随当前会话系统模型。也可从侧栏打开「六爻起卦」，在「管理员模型」中保存。"
+    "hint": "供 AstrBot 管理员起卦、复解、/六爻test 和管理页「AI 解卦」使用。留空继承通用预审模型，通用设置也留空时跟随系统模型。也可从侧栏打开「六爻起卦」，在「管理员模型」中保存。"
   },
   "admin_interpretation_provider_id": {
     "type": "string",
     "description": "AstrBot 管理员解卦模型（留空继承通用设置）",
     "default": "",
     "_special": "select_provider",
-    "hint": "仅 AstrBot 管理员起卦、复解和 /六爻test 使用；与管理员预审模型独立。留空继承通用解卦模型，通用设置也留空时跟随当前会话系统模型。"
+    "hint": "供 AstrBot 管理员起卦、复解、/六爻test 和管理页「AI 解卦」使用。留空继承通用解卦模型，通用设置也留空时跟随系统模型。"
   },
   "admin_feedback_review_provider_id": {
     "type": "string",

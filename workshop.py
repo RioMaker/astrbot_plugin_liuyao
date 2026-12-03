@@ -264,6 +264,7 @@ class InterpretationWorkshopMixin:
                 continue
             rows.append(
                 {
+                    "id": case["id"],
                     "serial": case["serial"],
                     "question": _excerpt(question, 160),
                     "direction": label,

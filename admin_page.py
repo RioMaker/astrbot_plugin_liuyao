@@ -21,6 +21,7 @@ if __package__:
         normalize_case_store,
         serialize_case_store,
     )
+    from .case_storage import STORAGE_VIEWS, storage_distribution
     from .feedback_card import case_cast
     from .paipan import BEIJING
     from .renderer import ChartRenderError
@@ -36,6 +37,7 @@ else:
         normalize_case_store,
         serialize_case_store,
     )
+    from case_storage import STORAGE_VIEWS, storage_distribution
     from feedback_card import case_cast
     from paipan import BEIJING
     from renderer import ChartRenderError
@@ -100,6 +102,7 @@ class AdminPageMixin:
             ("manage/usage/<usage_id>", self._page_usage_detail, False),
             ("manage/models", self._page_models, False),
             ("manage/models/save", self._admin_save_models, True),
+            ("manage/case-storage", self._page_case_storage, False),
             ("manage/reading-tests", self._page_reading_tests, False),
             ("manage/reading-tests/start", self._admin_start_reading_test, True),
             ("manage/reading-tests/<test_id>", self._page_reading_test, False),
@@ -119,6 +122,11 @@ class AdminPageMixin:
         )
 
         for path, callback, post in (
+            ("manage/reading-chats", self._page_reading_chats, False),
+            ("manage/reading-chats/start", self._admin_start_reading_chat, True),
+            ("manage/reading-chats/<chat_id>", self._page_reading_chat, False),
+            ("manage/reading-chats/<chat_id>/turns", self._admin_send_reading_chat, True),
+            ("manage/reading-chats/<chat_id>/archive", self._admin_archive_reading_chat, True),
             ("optimize/state", self._page_workshop, False),
             ("optimize/cases", self._page_workshop_cases, False),
             ("optimize/history", self._page_workshop_history, False),
@@ -131,7 +139,7 @@ class AdminPageMixin:
                 f"/astrbot_plugin_liuyao/{path}",
                 handler_for(callback, post=post, identified=True),
                 ["POST" if post else "GET"],
-                "六爻解卦优化",
+                "六爻解卦优化" if path.startswith("optimize/") else "六爻后台解卦对话",
             )
 
     async def _page_export_cases(self, *, query):
@@ -146,7 +154,10 @@ class AdminPageMixin:
         async with self._case_lock_instance():
             snapshot = copy.deepcopy(await self.get_kv_data(CASES_KEY, serialize_case_store([])))
             exported_at = datetime.now(BEIJING)
-        archive = await asyncio.to_thread(build_case_export, snapshot, feedback_only=feedback_only)
+        options = {"feedback_only": feedback_only}
+        if not feedback_only and (chat_snapshot := await self._reading_chat_snapshot()):
+            options["chat_snapshot"] = chat_snapshot
+        archive = await asyncio.to_thread(build_case_export, snapshot, **options)
         prefix = "liuyao_cases_feedback" if feedback_only else "liuyao_cases"
         filename = f"{prefix}_{exported_at:%Y%m%d_%H%M%S}.zip"
 
@@ -164,6 +175,17 @@ class AdminPageMixin:
                 "X-Content-Type-Options": "nosniff",
             },
         )
+
+    async def _page_case_storage(self, *, query):
+        _, page = self._page_options(query)
+        view = query.get("view", "feedback")
+        if view not in STORAGE_VIEWS:
+            raise ManagementError("未知的存储统计维度")
+        async with self._case_lock_instance():
+            library = copy.deepcopy(await self.get_kv_data(CASES_KEY, None))
+        chats = await self._reading_chat_snapshot()
+        totals = await asyncio.to_thread(storage_distribution, library, chats, view)
+        return self._page_result(totals.pop("rows"), page) | totals
 
     @staticmethod
     def _page_options(query) -> tuple[str, int]:

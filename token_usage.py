@@ -176,7 +176,8 @@ def overview(runs, now):
 def usage_rows(runs, view):
     groups = {}
     for run in runs:
-        if run["kind"] in {"workshop", "reading_test"} and view in {"groups", "users"}:
+        dashboard = run["kind"] in {"workshop", "reading_test", "reading_chat"}
+        if dashboard and view in {"groups", "users"}:
             continue  # Dashboard calls have no QQ user or group.
         if view in {"daily", "weekly", "monthly"}:
             for call in run["calls"]:

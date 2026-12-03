@@ -19,7 +19,7 @@ from user_management import CASES_KEY
 
 
 @pytest.fixture
-def export_endpoint(monkeypatch):
+def export_endpoint(monkeypatch, tmp_path):
     plugin = _make_enabled_plugin()
     plugin.get_kv_data = AsyncMock(return_value={})
     plugin.put_kv_data = AsyncMock()
@@ -35,6 +35,7 @@ def export_endpoint(monkeypatch):
     web.error_response = lambda message, status_code=400: (message, status_code)
     web.stream_response = lambda content, **kwargs: SimpleNamespace(content=content, **kwargs)
     monkeypatch.setitem(sys.modules, "astrbot.api.web", web)
+    monkeypatch.setattr("reading_chat.reading_chat_path", lambda: tmp_path / "reading_chats.db")
     plugin._register_admin_page()
     handler, methods = routes["/astrbot_plugin_liuyao/manage/export/cases"]
     assert methods == ["GET"]
@@ -184,6 +185,27 @@ def test_export_of_missing_key_returns_empty_library(export_endpoint):
     exported, _guide = asyncio.run(read_export(handler))
     assert exported == {"schema_version": 2, "cases": [], "next_serial": 1}
     plugin.put_kv_data.assert_not_awaited()
+
+
+def test_full_export_includes_an_admin_snapshot_and_agent_instructions(export_endpoint):
+    plugin, request, handler = export_endpoint
+    snapshot = {
+        "schema_version": 1,
+        "conversations": [{"owner": "admin", "administrator_id": "10002", "turns": []}],
+    }
+    plugin._reading_chat_snapshot = AsyncMock(return_value=snapshot)
+
+    async def scenario():
+        response = await handler()
+        content = b"".join([chunk async for chunk in response.content])
+        with ZipFile(BytesIO(content)) as archive:
+            assert json.loads(archive.read("liuyao_admin_reading_chats.json")) == snapshot
+            assert "reading_chats.db" in archive.read("AGENTS.md").decode()
+        request.query = {"scope": "feedback"}
+        await read_export(handler, "liuyao_cases_feedback")
+        plugin._reading_chat_snapshot.assert_awaited_once()
+
+    asyncio.run(scenario())
 
 
 def test_export_checks_identity_and_unloaded_plugin_before_reading(export_endpoint):

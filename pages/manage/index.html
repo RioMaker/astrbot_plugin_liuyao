@@ -16,9 +16,9 @@
         <button id="models" class="secondary">管理员模型</button><button id="refresh" class="secondary">刷新数据</button>
       </div>
     </header>
-    <p id="export-hint" class="hint">导出覆盖所有群和用户。ZIP 包含所选范围的卦例 JSON 和字段说明，忽略当前列表的搜索、筛选和分页。</p>
+    <p id="export-hint" class="hint">导出覆盖所有群和用户。全量 ZIP 会单独收录已有的管理员解卦对话和 AGENTS.md。</p>
     <div id="notice" role="status" aria-live="polite" hidden></div>
-    <section class="metrics" aria-label="概览">
+    <section id="management-overview" class="metrics" aria-label="概览">
       <div><span>已记录用户</span><strong id="stat-users">—</strong></div>
       <div><span>累计起卦记录</span><strong id="stat-casts">—</strong></div>
       <div><span>已保存卦例</span><strong id="stat-cases">—</strong></div>
@@ -31,6 +31,8 @@
         <button id="tab-usage" class="tab" aria-pressed="false">Token 统计</button>
         <button id="tab-optimize" class="tab" aria-controls="optimize-panel" aria-pressed="false">解卦优化</button>
         <button id="tab-reading-test" class="tab" aria-controls="reading-test-panel" aria-pressed="false">解卦测试</button>
+        <button id="tab-reading-chat" class="tab" aria-controls="reading-chat-panel" aria-pressed="false">AI 解卦</button>
+        <button id="tab-case-storage" class="tab" aria-controls="case-storage-panel" aria-pressed="false">存储占比</button>
       </nav>
       <div id="management-list">
         <div id="usage-summary" hidden>
@@ -65,6 +67,75 @@
       </div>
       <section id="optimize-panel" aria-labelledby="tab-optimize" hidden>
         <p role="status">正在加载解卦优化…</p>
+      </section>
+      <section id="reading-chat-panel" aria-labelledby="tab-reading-chat" hidden>
+        <div class="reading-chat-layout">
+          <aside class="chat-sidebar" aria-label="对话列表">
+            <div class="chat-list-heading"><h2>解卦对话</h2><button id="reading-chat-new" type="button">新建对话</button></div>
+            <p id="reading-chat-default" class="help"></p>
+            <div class="chat-list-tools">
+              <label class="sr-only" for="reading-chat-state">对话状态</label>
+              <select id="reading-chat-state"><option value="active">进行中</option><option value="archived">已归档</option><option value="all">全部对话</option></select>
+              <button id="reading-chat-refresh" class="secondary" type="button">刷新</button>
+            </div>
+            <p id="reading-chat-list-status" class="help" role="status"></p>
+            <div id="reading-chat-list" class="chat-list"></div>
+            <div class="pager chat-pages"><button id="reading-chat-prev" class="secondary" type="button" disabled>上一页</button><span id="reading-chat-page">1 / 1</span><button id="reading-chat-next" class="secondary" type="button" disabled>下一页</button></div>
+          </aside>
+          <section class="chat-workspace" aria-label="解卦对话内容">
+            <p id="reading-chat-status" class="help chat-notice" role="status" hidden></p>
+            <div id="reading-chat-empty" class="empty">新建对话，或从列表回看已有对话。</div>
+            <div id="reading-chat-thread" class="chat-thread" hidden>
+              <div class="chat-thread-heading">
+                <div><h2 id="reading-chat-title"></h2><p id="reading-chat-identity" class="help"></p></div>
+                <button id="reading-chat-archive" class="secondary" type="button">归档对话</button>
+              </div>
+              <div id="reading-chat-log" class="chat-log" tabindex="0" aria-label="对话记录">
+                <button id="reading-chat-older" class="secondary chat-older" type="button" hidden>查看更早消息</button>
+                <div id="reading-chat-messages" role="log" aria-label="消息" aria-live="polite"></div>
+              </div>
+              <p id="reading-chat-archived" class="help chat-archived" hidden></p>
+              <form id="reading-chat-compose" class="chat-compose">
+                <div id="reading-chat-attachments" class="chat-attachments" aria-label="待发送卦例"></div>
+                <label class="sr-only" for="reading-chat-message">解卦消息</label>
+                <textarea id="reading-chat-message" rows="2" maxlength="4000" placeholder="这个动爻如何影响用神？"></textarea>
+                <div class="chat-compose-tools">
+                  <details id="reading-chat-plus" class="chat-plus">
+                    <summary aria-label="添加卦例" title="添加卦例">＋</summary>
+                    <div class="chat-plus-menu">
+                      <button id="reading-chat-add-case" class="secondary" type="button">引用库中卦例</button>
+                      <button id="reading-chat-add-new" class="secondary" type="button">新起一卦</button>
+                    </div>
+                  </details>
+                  <button id="reading-chat-send" type="submit">发送</button>
+                </div>
+              </form>
+            </div>
+          </section>
+        </div>
+      </section>
+      <section id="case-storage-panel" class="case-storage" aria-labelledby="tab-case-storage" hidden>
+        <div class="storage-heading">
+          <div><h2>卦例库存储</h2><p class="help">数据量按紧凑 UTF-8 JSON 计算，包含库级元数据。数据库索引、页开销和其他插件数据另计。</p></div>
+          <div class="storage-tools">
+            <label class="field">统计维度<select id="storage-view"><option value="feedback">按反馈状态</option><option value="groups">按群聊</option><option value="users">按用户</option><option value="analysis">按是否有 AI 解卦</option></select></label>
+            <button id="storage-refresh" type="button" class="secondary">刷新</button>
+          </div>
+        </div>
+        <p id="storage-status" class="help" role="status"></p>
+        <div id="storage-result" hidden>
+          <div class="facts storage-facts">
+            <div class="fact"><span>总数据量</span><strong id="storage-total"></strong></div>
+            <div class="fact"><span>卦例库</span><strong id="storage-library"></strong><small id="storage-case-count"></small></div>
+            <div class="fact"><span>管理员解卦对话</span><strong id="storage-chats"></strong><small id="storage-chat-count"></small></div>
+          </div>
+          <div id="storage-visual" hidden>
+            <div id="storage-bar" class="storage-bar" aria-hidden="true"></div>
+            <ul id="storage-legend" class="storage-legend" aria-label="各类数据占比"></ul>
+            <div class="table-wrap"><table><thead><tr><th scope="col">类别</th><th scope="col">卦例 / 对话</th><th scope="col">大小</th><th scope="col">占比</th></tr></thead><tbody id="storage-rows"></tbody></table></div>
+            <div class="pager storage-pages"><button id="storage-prev" class="secondary" type="button" disabled>上一页</button><span id="storage-page">1 / 1</span><button id="storage-next" class="secondary" type="button" disabled>下一页</button></div>
+          </div>
+        </div>
       </section>
       <section id="reading-test-panel" aria-labelledby="tab-reading-test" hidden>
         <div class="test-layout">
@@ -103,6 +174,28 @@
     <div class="dialog-head"><div><span class="eyebrow" id="detail-kicker"></span><h2 id="detail-title"></h2></div><button id="close-detail" class="secondary" aria-label="关闭详情">关闭</button></div>
     <div id="detail-notice" role="status" aria-live="polite" hidden></div>
     <div id="detail-body"></div>
+  </dialog>
+  <dialog id="reading-chat-picker" aria-labelledby="chat-picker-title">
+    <div class="dialog-head"><h2 id="chat-picker-title"></h2><button id="chat-picker-close" type="button" class="secondary">取消</button></div>
+    <form id="chat-picker-form">
+      <label class="field" id="chat-picker-source-field">对话从哪里开始<select id="chat-picker-source"><option value="new">新起一卦</option><option value="case">从卦例库引用</option></select></label>
+      <div id="chat-picker-library" hidden>
+        <div class="chat-picker-search">
+          <label class="field">搜索卦例库<input id="chat-picker-search" type="search" maxlength="200" placeholder="输入 #编号、问题或卦名"></label>
+          <button id="chat-picker-find" type="button" class="secondary">搜索</button>
+        </div>
+        <label class="field">要引用的卦例<select id="chat-picker-case"></select></label>
+        <div class="pager chat-pages"><button id="chat-picker-prev" type="button" class="secondary" disabled>上一页</button><span id="chat-picker-page">1 / 1</span><button id="chat-picker-next" type="button" class="secondary" disabled>下一页</button></div>
+      </div>
+      <label class="field" id="chat-picker-question-field"><span id="chat-picker-question-label">所问</span><textarea id="chat-picker-question" maxlength="1000" rows="3"></textarea></label>
+      <p id="chat-picker-status" class="help" role="status"></p>
+      <button id="chat-picker-submit" type="submit">开始解卦</button>
+    </form>
+  </dialog>
+  <dialog id="reading-chat-archive-dialog" aria-labelledby="chat-archive-title">
+    <div class="dialog-head"><h2 id="chat-archive-title">归档这段对话？</h2><button id="chat-archive-close" type="button" class="secondary">取消</button></div>
+    <p>归档后可回看卦盘和消息，对话将锁定为只读。</p>
+    <div class="actions"><button id="chat-archive-confirm" type="button">确认归档</button></div>
   </dialog>
   <script type="module" src="./app.js"></script>
 </body>

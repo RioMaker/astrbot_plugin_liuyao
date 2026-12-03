@@ -22,6 +22,8 @@ function installBridge() {
   const state = window.qa = { balance: 0, posts: [], grants: [], failAfterSave: false, block: false, downloads: [], downloadError: "", blockDownload: false };
   state.previews = [];
   state.testRuns = [];
+  state.chats = [];
+  state.storageViews = [];
   state.directions = { career: "事业", shefu: "射覆", lost_item: "寻物" };
   state.previewError = "";
   state.previewImage = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aDAAAAABJRU5ErkJggg==";
@@ -32,6 +34,22 @@ function installBridge() {
     cast: { lines: [7, 8, 9, 6, 7, 8], moving_lines: [3, 4], primary_name: "未济", changed_name: "蒙" },
   }));
   state.cases = cases;
+  const chatAt = "2026-12-03T10:00:00+08:00";
+  const chatTurn = (chat, message, inputs) => {
+    const attachments = inputs.map((input, index) => {
+      const saved = cases.find((item) => item.id === input.case_id);
+      return {
+        case_id: input.case_id || `new-${index}`, serial: saved?.serial, question: input.question || saved?.question,
+        source: saved ? "library" : "new", created_at: chatAt, intent_label: "事业",
+        cast: { ...(saved?.cast || cases[0].cast), chart: { calendar: {}, primary: [] } },
+      };
+    });
+    chat.turns.push({ id: chat.turns.length + 1, at: chatAt, message, attachments, reply: "", status: "pending" });
+  };
+  state.finishChat = (reply) => {
+    const turn = state.chats.at(-1).turns.at(-1);
+    Object.assign(turn, { status: "success", reply, completed_at: chatAt });
+  };
   function user() {
     return {
       id: "20002", name: "测试用户", cast_count: 1, groups: ["10001"],
@@ -43,6 +61,20 @@ function installBridge() {
   window.AstrBotPluginPage = {
     ready: async () => ({}),
     apiGet: async (endpoint, query = {}) => {
+      if (endpoint === "manage/reading-chats") {
+        const items = state.chats.filter((chat) => query.state === "all" || (query.state === "archived") === Boolean(chat.archived_at));
+        return { page: 1, pages: 1, items, identity: { source: "astrbot_config", id: "20000" } };
+      }
+      if (endpoint.startsWith("manage/reading-chats/")) {
+        const chat = state.chats.find((item) => item.id === endpoint.split("/")[2]);
+        return structuredClone({ chat, turns: chat.turns, has_older: false });
+      }
+      if (endpoint === "manage/case-storage") {
+        state.storageViews.push(query.view);
+        const labels = { feedback: ["已反馈", "管理员解卦对话"], groups: ["群 10001", "管理后台"], users: ["测试用户 · 20002", "管理员 · 20000"], analysis: ["有 AI 解卦", "无 AI 解卦"] }[query.view];
+        const items = labels.map((label, color) => ({ label, color, bytes: color ? 512 : 1536, cases: color ? 0 : 2, chats: color ? 1 : 0 }));
+        return { page: 1, pages: 1, total_bytes: 2048, library_bytes: 1536, chat_bytes: 512, case_count: 2, chat_count: 1, items, segments: items };
+      }
       if (endpoint === "optimize/cases") {
         const selected = cases.filter((c) => (!query.search || query.search === "#" + c.serial) && (!query.intent || query.intent === c.intent));
         return { page: 1, pages: 1, directions: state.directions, items: selected.map((c) => ({ ...c, primary: c.cast.primary_name, direction: c.intent_label })) };
@@ -62,6 +94,20 @@ function installBridge() {
       throw new Error(`Unexpected endpoint: ${endpoint}`);
     },
     apiPost: async (endpoint, payload) => {
+      if (endpoint.startsWith("manage/reading-chats/")) {
+        state.posts.push({ endpoint, ...payload });
+        const [, , id, operation] = endpoint.split("/");
+        if (id === "start") {
+          const chat = { id: payload.request_id, title: payload.question || cases[0].question, administrator_id: "20000", identity_source: "astrbot_config", updated_at: chatAt, turns: [] };
+          state.chats.push(chat);
+          chatTurn(chat, chat.title, [payload]);
+          return { id: chat.id };
+        }
+        const chat = state.chats.find((item) => item.id === id);
+        if (operation === "turns") chatTurn(chat, payload.message, payload.attachments);
+        if (operation === "archive") chat.archived_at = chat.updated_at = "2026-12-03T10:05:00+08:00";
+        return { id };
+      }
       if (endpoint === "manage/categories") {
         state.directions.custom_test = payload.label;
         return { intent: "custom_test", label: payload.label };
@@ -132,7 +178,7 @@ async function openPage(t, protocol = "http") {
         "<head>", `<head><script>(${installBridge.toString()})();</script>`,
       ),
     });
-    if (["/app.js", "/workshop-tab.js", "/reading-test.js", "/style.css"].includes(path)) return route.fulfill({
+    if (["/app.js", "/workshop-tab.js", "/reading-test.js", "/reading-chat.js", "/case-storage.js", "/style.css"].includes(path)) return route.fulfill({
       contentType: path.endsWith(".js") ? "text/javascript" : "text/css", headers,
       body: readFileSync(join(pageRoot, path.slice(1)), "utf8"),
     });
@@ -474,5 +520,68 @@ test("case states and complete reading history remain visible and escaped", asyn
   assert.match(await history.textContent(), /120/);
   assert.equal(await history.locator("img").count(), 0);
   if (process.env.LIUYAO_QA_OUTPUT) await page.screenshot({path: join(process.env.LIUYAO_QA_OUTPUT, "management-history.png"), fullPage: true});
+  assert.deepEqual(errors, []);
+});
+
+test("dashboard chat opens a saved cast, sends additional casts and archives read-only", async (t) => {
+  const { frame, page, errors } = await openPage(t);
+  await frame.locator("#close-detail").click();
+  await frame.getByRole("button", { name: "AI 解卦", exact: true }).click();
+  await frame.getByText("新对话身份 · AstrBot 管理员 · 20000", { exact: true }).waitFor();
+  await frame.getByRole("button", { name: "新建对话" }).click();
+  await frame.getByLabel("对话从哪里开始").selectOption("case");
+  await frame.getByLabel("搜索卦例库").fill("#302");
+  await frame.getByRole("button", { name: "搜索", exact: true }).click();
+  await frame.getByRole("option", { name: /#302/ }).waitFor({ state: "attached" });
+  await frame.getByLabel("要引用的卦例").selectOption("LY-302");
+  await frame.getByRole("button", { name: "开始解卦", exact: true }).click();
+  await frame.getByText("正在预审并解卦…", { exact: true }).waitFor();
+  assert.equal(await frame.getByRole("button", { name: "归档对话" }).isEnabled(), false);
+  await frame.evaluate(() => qa.finishChat("首轮解读：先看动爻。"));
+  await frame.getByText("首轮解读：先看动爻。", { exact: true }).waitFor();
+
+  await frame.locator("#reading-chat-plus summary").click();
+  await frame.getByRole("button", { name: "引用库中卦例" }).click();
+  await frame.getByRole("option", { name: /#905/ }).waitFor({ state: "attached" });
+  await frame.getByLabel("要引用的卦例").selectOption("LY-905");
+  await frame.getByRole("button", { name: "添加到消息" }).click();
+  await frame.locator("#reading-chat-plus summary").click();
+  await frame.getByRole("button", { name: "新起一卦", exact: true }).click();
+  await frame.getByLabel("这次所问").fill("下周什么时候能发货？");
+  await frame.getByRole("button", { name: "添加到消息" }).click();
+  await frame.getByLabel("解卦消息", { exact: true }).fill("比较三卦的主证和反证。");
+  await frame.getByRole("button", { name: "发送", exact: true }).click();
+  await frame.getByText("正在预审并解卦…", { exact: true }).waitFor();
+  await frame.evaluate(() => qa.finishChat("第二轮解读：各卦分别取用。"));
+  await frame.getByText("第二轮解读：各卦分别取用。", { exact: true }).waitFor();
+  const { request_id: id, ...sent } = await frame.evaluate(() => qa.posts.at(-1));
+  assert.match(id, /^[0-9a-f]{32}$/);
+  assert.equal(sent.message, "比较三卦的主证和反证。");
+  assert.deepEqual(sent.attachments, [{ source: "case", case_id: "LY-905" }, { source: "new", question: "下周什么时候能发货？" }]);
+  if (process.env.LIUYAO_CHAT_QA) await page.screenshot({ path: join(process.env.LIUYAO_CHAT_QA, "reading-chat.png"), fullPage: true });
+  await frame.getByRole("button", { name: "归档对话" }).click();
+  await frame.getByRole("button", { name: "确认归档" }).click();
+  await frame.getByText(/已归档 · .* · 只读/).waitFor();
+  assert.equal(await frame.getByLabel("解卦消息", { exact: true }).isVisible(), false);
+  assert.deepEqual(errors, []);
+});
+
+test("storage chart changes dimension and remains readable on mobile", async (t) => {
+  const { frame, page, errors } = await openPage(t);
+  await frame.locator("#close-detail").click();
+  await page.setViewportSize({ width: 420, height: 820 });
+  await frame.getByRole("button", { name: "存储占比" }).click();
+  await frame.getByRole("cell", { name: "已反馈", exact: true }).waitFor();
+  assert.equal(await frame.locator("#storage-total").textContent(), "2 KiB");
+  for (const [view, group] of [["groups", "群 10001"], ["users", "管理员 · 20000"], ["analysis", "有 AI 解卦"]]) {
+    await frame.getByLabel("统计维度").selectOption(view);
+    await frame.getByRole("cell", { name: group, exact: true }).waitFor();
+  }
+  assert.deepEqual(await frame.locator("#storage-legend strong").allTextContents(), ["75%", "25%"]);
+  const widths = await frame.locator("#storage-bar > span").evaluateAll((bars) => bars.map((bar) => bar.getBoundingClientRect().width));
+  assert.ok(widths[0] > 0 && Math.abs(widths[0] - widths[1] * 3) < 1);
+  assert.equal(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  assert.deepEqual(await frame.evaluate(() => qa.storageViews), ["feedback", "groups", "users", "analysis"]);
+  if (process.env.LIUYAO_CHAT_QA) await page.screenshot({ path: join(process.env.LIUYAO_CHAT_QA, "case-storage-mobile.png"), fullPage: true });
   assert.deepEqual(errors, []);
 });

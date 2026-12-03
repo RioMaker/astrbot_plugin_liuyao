@@ -14,7 +14,7 @@ else:
     from case_library import feedback_closed
 
 
-def build_case_export(payload: Any, *, feedback_only: bool = False) -> bytes:
+def build_case_export(payload: Any, *, feedback_only: bool = False, chat_snapshot=None) -> bytes:
     """Package a detached snapshot, preserving stored records and library metadata."""
     if feedback_only:
         cases = payload.get("cases") if isinstance(payload, dict) else payload
@@ -31,4 +31,9 @@ def build_case_export(payload: Any, *, feedback_only: bool = False) -> bytes:
         with ZipFile(buffer, "w", compression=ZIP_DEFLATED) as archive:
             archive.writestr("liuyao_case_library.json", data)
             archive.writestr("README.md", guide)
+            if not feedback_only and chat_snapshot and chat_snapshot["conversations"]:
+                chat_data = json.dumps(chat_snapshot, ensure_ascii=False, indent=2, allow_nan=False)
+                archive.writestr("liuyao_admin_reading_chats.json", chat_data + "\n")
+                agents = Path(__file__).resolve().parent / "docs" / "READING_CHAT_EXPORT.md"
+                archive.writestr("AGENTS.md", agents.read_bytes())
         return buffer.getvalue()

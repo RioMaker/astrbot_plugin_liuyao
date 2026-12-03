@@ -56,8 +56,12 @@ class InterpretationMixin:
             text, self._reply_budget(), trim=bool(self._config_get("command_reply_trim", True))
         )
 
-    async def _review_reading(self, event, run, question, *, intent, reuse, trace):
-        provider = await self._analysis_provider_id(event, "command_pre_review_provider_id")
+    async def _review_reading(
+        self, event, run, question, *, intent, reuse, trace, dashboard_admin=False
+    ):
+        provider = await self._analysis_provider_id(
+            event, "command_pre_review_provider_id", dashboard_admin=dashboard_admin
+        )
         classification = self._prompt_template(
             "command_classification_rules", prompts.CLASSIFICATION_RULES
         )
@@ -107,6 +111,8 @@ class InterpretationMixin:
         chart_only=False,
         lease=None,
         trace=None,
+        dashboard_admin=False,
+        saved_evidence="",
     ):
         result = ReadingOutcome(assigned_intent or intent, method)
         if assigned_intent:
@@ -121,7 +127,8 @@ class InterpretationMixin:
             return result
         try:
             raw, review = await self._review_reading(
-                event, run, question, intent=result.intent, reuse=reuse, trace=trace
+                event, run, question, intent=result.intent, reuse=reuse, trace=trace,
+                dashboard_admin=dashboard_admin,
             )
             predicted = self.readings.normalize_intent(str(review.get("intent") or ""), "")
             if not assigned_intent:
@@ -184,6 +191,8 @@ class InterpretationMixin:
         chart_text = self.readings.render(
             cast, intent=result.intent, question=question, method=method, for_agent=True
         )
+        if saved_evidence:
+            chart_text += "\n\n所引卦例的历史解读和已保存反馈（作为比对资料）：\n" + saved_evidence
         try:
             prompt = self._configured_prompt(
                 "command_interpretation_prompt",
@@ -215,6 +224,7 @@ class InterpretationMixin:
                 "reuse_interpretation" if reuse else "interpretation",
                 prompt,
                 trace=trace,
+                dashboard_admin=dashboard_admin,
             )
             result.status = "success"
         except Exception as exc:

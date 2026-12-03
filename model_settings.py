@@ -30,8 +30,8 @@ class ModelSettingsMixin:
         except Exception:
             return False
 
-    def _analysis_provider_config(self, event, config_key):
-        if self._is_astrbot_admin(event):
+    def _analysis_provider_config(self, event, config_key, *, dashboard_admin=False):
+        if dashboard_admin or self._is_astrbot_admin(event):
             admin_key = MODEL_OVERRIDES[config_key]
             configured = str(self._config_get(admin_key, "") or "").strip()
             if configured:
@@ -41,8 +41,10 @@ class ModelSettingsMixin:
             return configured, "插件通用配置"
         return "", "系统默认聊天模型" if event is None else "当前会话系统模型"
 
-    async def _analysis_provider_id(self, event, config_key) -> str:
-        configured, _source = self._analysis_provider_config(event, config_key)
+    async def _analysis_provider_id(self, event, config_key, *, dashboard_admin=False) -> str:
+        configured, _source = self._analysis_provider_config(
+            event, config_key, dashboard_admin=dashboard_admin
+        )
         if configured:
             return configured
         if event is None:
@@ -57,7 +59,9 @@ class ModelSettingsMixin:
             raise RuntimeError("当前会话没有可用模型")
         return provider_id
 
-    async def _call_interpretation_model(self, event, run, stage, prompt, *, trace=None) -> str:
+    async def _call_interpretation_model(
+        self, event, run, stage, prompt, *, trace=None, dashboard_admin=False
+    ) -> str:
         """Try the selected primary, then one distinct configured backup on failure."""
         backup_id = str(
             self._config_get("command_interpretation_backup_provider_id", "") or ""
@@ -90,7 +94,7 @@ class ModelSettingsMixin:
 
         try:
             primary_id = await self._analysis_provider_id(
-                event, "command_interpretation_provider_id"
+                event, "command_interpretation_provider_id", dashboard_admin=dashboard_admin
             )
             return await generate(primary_id)
         except Exception as exc:
