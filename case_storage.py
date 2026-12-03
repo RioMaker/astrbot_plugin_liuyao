@@ -6,8 +6,10 @@ import json
 
 if __package__:
     from .case_library import feedback_closed
+    from .group_names import clean_group_name
 else:
     from case_library import feedback_closed
+    from group_names import clean_group_name
 
 
 STORAGE_VIEWS = {"feedback", "groups", "users", "analysis"}
@@ -29,14 +31,17 @@ def _has_analysis(case):
     )
 
 
-def _case_group(case, view):
+def _case_group(case, view, group_names):
     if view == "feedback":
         return ("feedback", "已反馈") if feedback_closed(case) else ("no-feedback", "未反馈")
     if view == "analysis":
         return _analysis_group(_has_analysis(case))
     if view == "groups":
-        group = str(case.get("group_id") or "")
-        return f"group:{group}", f"群 {group}" if group else "无群聊"
+        group = str(case.get("group_id") or "").strip()
+        if not group:
+            return "group:", "无群聊"
+        name = group_names.get(group)
+        return f"group:{group}", f"{name} · {group}" if name else f"群 {group}"
     user = str(case.get("caster_id") or "")
     name = str(case.get("caster_name") or "")
     return f"user:{user}", f"{name} · {user}" if name and user else user or "未知用户"
@@ -59,7 +64,7 @@ def _chat_group(chat, view):
     )
 
 
-def storage_distribution(library, chat_snapshot, view):
+def storage_distribution(library, chat_snapshot, view, *, online_group_names=None):
     """Measure both values and retain unattributed JSON bytes as library structure."""
     groups = {}
 
@@ -79,13 +84,21 @@ def storage_distribution(library, chat_snapshot, view):
         if isinstance(records, list)
         else []
     )
+    group_names = {}
+    if view == "groups":
+        for case in cases:
+            group_id = str(case.get("group_id") or "").strip()
+            name = clean_group_name(case.get("group_name"))
+            if group_id and name:
+                group_names[group_id] = name
+        group_names.update(online_group_names or {})
     chats = chat_snapshot["conversations"] if chat_snapshot else []
     library_bytes = _size(library) if library is not None else 0
     chat_bytes = _size(chat_snapshot) if chats else 0
     attributed = 0
     for case in cases:
         size = _size(case)
-        add(_case_group(case, view), size, cases=1)
+        add(_case_group(case, view, group_names), size, cases=1)
         attributed += size
     for chat in chats:
         size = _size(chat)

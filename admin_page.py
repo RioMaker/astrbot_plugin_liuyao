@@ -23,6 +23,7 @@ if __package__:
     )
     from .case_storage import STORAGE_VIEWS, storage_distribution
     from .feedback_card import case_cast
+    from .group_names import online_qq_group_names
     from .paipan import BEIJING
     from .renderer import ChartRenderError
     from .token_usage import case_usage_key, overview, summarize
@@ -39,6 +40,7 @@ else:
     )
     from case_storage import STORAGE_VIEWS, storage_distribution
     from feedback_card import case_cast
+    from group_names import online_qq_group_names
     from paipan import BEIJING
     from renderer import ChartRenderError
     from token_usage import case_usage_key, overview, summarize
@@ -184,7 +186,12 @@ class AdminPageMixin:
         async with self._case_lock_instance():
             library = copy.deepcopy(await self.get_kv_data(CASES_KEY, None))
         chats = await self._reading_chat_snapshot()
-        totals = await asyncio.to_thread(storage_distribution, library, chats, view)
+        group_names = (
+            await online_qq_group_names(self.context) if view == "groups" and library else {}
+        )
+        totals = await asyncio.to_thread(
+            storage_distribution, library, chats, view, online_group_names=group_names
+        )
         return self._page_result(totals.pop("rows"), page) | totals
 
     @staticmethod

@@ -71,7 +71,7 @@ function installBridge() {
       }
       if (endpoint === "manage/case-storage") {
         state.storageViews.push(query.view);
-        const labels = { feedback: ["已反馈", "管理员解卦对话"], groups: ["群 10001", "管理后台"], users: ["测试用户 · 20002", "管理员 · 20000"], analysis: ["有 AI 解卦", "无 AI 解卦"] }[query.view];
+        const labels = { feedback: ["已反馈", "管理员解卦对话"], groups: ["六爻交流 · 10001", "管理后台"], users: ["测试用户 · 20002", "管理员 · 20000"], analysis: ["有 AI 解卦", "无 AI 解卦"] }[query.view];
         const items = labels.map((label, color) => ({ label, color, bytes: color ? 512 : 1536, cases: color ? 0 : 2, chats: color ? 1 : 0 }));
         return { page: 1, pages: 1, total_bytes: 2048, library_bytes: 1536, chat_bytes: 512, case_count: 2, chat_count: 1, items, segments: items };
       }
@@ -573,9 +573,10 @@ test("storage chart changes dimension and remains readable on mobile", async (t)
   await frame.getByRole("button", { name: "存储占比" }).click();
   await frame.getByRole("cell", { name: "已反馈", exact: true }).waitFor();
   assert.equal(await frame.locator("#storage-total").textContent(), "2 KiB");
-  for (const [view, group] of [["groups", "群 10001"], ["users", "管理员 · 20000"], ["analysis", "有 AI 解卦"]]) {
+  for (const [view, group] of [["groups", "六爻交流 · 10001"], ["users", "管理员 · 20000"], ["analysis", "有 AI 解卦"]]) {
     await frame.getByLabel("统计维度").selectOption(view);
     await frame.getByRole("cell", { name: group, exact: true }).waitFor();
+    await frame.locator("#storage-legend").getByText(group, { exact: true }).waitFor();
   }
   assert.deepEqual(await frame.locator("#storage-legend strong").allTextContents(), ["75%", "25%"]);
   const widths = await frame.locator("#storage-bar > span").evaluateAll((bars) => bars.map((bar) => bar.getBoundingClientRect().width));

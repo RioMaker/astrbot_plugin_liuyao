@@ -21,6 +21,7 @@ try:
         serialize_case_store,
         trim_cases,
     )
+    from .group_names import GROUP_LOOKUP_TIMEOUT, clean_group_name, onebot_group_data
     from .najia import relatives_for_bits
     from .paipan import BEIJING, chart_for
     from .token_usage import summarize
@@ -35,6 +36,7 @@ except ImportError:  # pragma: no cover - direct local execution
         serialize_case_store,
         trim_cases,
     )
+    from group_names import GROUP_LOOKUP_TIMEOUT, clean_group_name, onebot_group_data
     from najia import relatives_for_bits
     from paipan import BEIJING, chart_for
     from token_usage import summarize
@@ -71,6 +73,7 @@ class LiuyaoCaseStoreMixin:
         group_id = str(event.get_group_id() or "").strip()
         caster_name, caster_id = self._caster_identity(event)
         try:
+            group_name = await self._case_group_name(event, group_id)
             async with self._case_lock_instance():
                 payload = copy.deepcopy(await get_data(LIUYAO_CASES_KEY, {}))
                 cases = normalize_case_store(payload)
@@ -108,6 +111,8 @@ class LiuyaoCaseStoreMixin:
                     caster_name=caster_name,
                     caster_id=caster_id,
                 )
+                if group_name:
+                    case["group_name"] = group_name
                 case["serial"] = serialize_case_store(cases, payload)["next_serial"]
                 case["token_key"] = "case-" + str(case["id"])
                 case["execution_mode"] = execution_mode
@@ -139,6 +144,39 @@ class LiuyaoCaseStoreMixin:
         except Exception as exc:
             logger.exception("liuyao：创建卦例失败（%s）：%r", type(exc).__name__, exc)
             return "", "", f"卦例保存失败（{type(exc).__name__}）。"
+
+    async def _case_group_name(self, event: Any, group_id: str) -> str:
+        if not group_id:
+            return ""
+        message = getattr(event, "message_obj", None)
+        raw = getattr(message, "raw_message", None)
+        name = clean_group_name(self._raw_get(getattr(message, "group", None), "group_name"))
+        name = name or clean_group_name(self._raw_get(raw, "group_name"))
+        if name:
+            return name
+
+        client = getattr(event, "bot", None)
+        if (
+            len(group_id) <= 19
+            and group_id.isascii()
+            and group_id.isdecimal()
+            and callable(getattr(client, "call_action", None))
+        ):
+            bot_id = getattr(message, "self_id", None) or self._raw_get(raw, "self_id")
+            params = {"self_id": bot_id} if bot_id else {}
+            group = await onebot_group_data(
+                client, "get_group_info", group_id=int(group_id), **params
+            )
+            return clean_group_name(self._raw_get(group, "group_name"))
+
+        get_group = getattr(event, "get_group", None)
+        if callable(get_group):
+            try:
+                group = await asyncio.wait_for(get_group(), timeout=GROUP_LOOKUP_TIMEOUT)
+            except Exception:
+                return ""
+            return clean_group_name(self._raw_get(group, "group_name"))
+        return ""
 
     def _build_case_record(
         self,

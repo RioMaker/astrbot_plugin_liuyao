@@ -3,15 +3,17 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+from datetime import datetime
 from io import BytesIO
 from types import SimpleNamespace
 from zipfile import ZipFile
 
 import pytest
-from test_permissions import _make_enabled_plugin
+from test_permissions import _Event, _make_enabled_plugin
 
 from case_export import build_case_export
 from case_storage import STORAGE_VIEWS, storage_distribution
+from divination import CastResult
 from reading_chat_store import ReadingChatStore
 from token_usage import TOKEN_USAGE_KEY
 from user_management import CASES_KEY, ManagementError
@@ -269,3 +271,107 @@ def test_storage_groups_legacy_cases_and_aggregates_extra_legend_items():
     assert result["segments"][-1]["label"] == "其余 4 项"
     assert result["total_bytes"] == sum(row["bytes"] for row in result["segments"])
     assert storage_distribution(None, None, "groups")["total_bytes"] == 0
+
+
+def test_group_storage_labels_old_cases_with_online_names_and_falls_back_to_saved_names(setup_chat):
+    plugin, _, _ = setup_chat
+    library = {
+        "cases": [
+            example_case("legacy", 1, [7] * 6),
+            example_case("old-name", 2, [7] * 6, group_name="原群名"),
+            example_case("new-name", 3, [7] * 6, group_name="最近保存的群名"),
+            example_case("unnamed", 4, [7] * 6, group_id="10002"),
+            example_case("legacy-only", 5, [7] * 6, group_id="10003"),
+            example_case("private", 6, [7] * 6, group_id=""),
+        ]
+    }
+    plugin._test_store[CASES_KEY] = copy.deepcopy(library)
+    calls = []
+    online = True
+
+    async def call_action(action, *, self_id):
+        calls.append((action, self_id))
+        if self_id == "20001" or not online:
+            raise RuntimeError("bot offline")
+        return {
+            "status": "ok",
+            "data": [
+                {"group_id": 10001, "group_name": "当前群名"},
+                {"group_id": 10003, "group_name": "当前群名"},
+            ],
+        }
+
+    client = SimpleNamespace(
+        call_action=call_action, _wsr_api_clients={"20001": object(), "20002": object()}
+    )
+    adapter = SimpleNamespace(
+        meta=lambda: SimpleNamespace(name="aiocqhttp"), get_client=lambda: client
+    )
+    plugin.context.platform_manager = SimpleNamespace(get_insts=lambda: [adapter])
+
+    async def scenario():
+        nonlocal online
+        await plugin._page_case_storage(query={"view": "feedback"})
+        assert calls == []
+        result = await plugin._page_case_storage(query={"view": "groups"})
+        assert sorted(calls) == [("get_group_list", "20001"), ("get_group_list", "20002")]
+        groups = {row["id"]: row for row in result["items"]}
+        assert groups["group:10001"]["label"] == "当前群名 · 10001"
+        assert groups["group:10001"]["cases"] == 3
+        assert groups["group:10002"]["label"] == "群 10002"
+        assert groups["group:10003"]["label"] == "当前群名 · 10003"
+        assert groups["group:10003"]["cases"] == 1
+        assert groups["group:"]["label"] == "无群聊"
+        assert "当前群名 · 10001" in {row["label"] for row in result["segments"]}
+
+        online = False
+        offline = await plugin._page_case_storage(query={"view": "groups"})
+        assert "最近保存的群名 · 10001" in {row["label"] for row in offline["items"]}
+        assert result["total_bytes"] == offline["total_bytes"]
+        assert plugin._test_store[CASES_KEY] == library
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("source", "group_id", "expected", "lookup"),
+    [
+        ("message", "10001", "六爻交流", False),
+        ("onebot", "10001", "六爻交流", True),
+        ("offline", "10001", None, True),
+        ("private", "", None, False),
+    ],
+)
+def test_case_creation_saves_known_group_name_for_chart_only(source, group_id, expected, lookup):
+    event = _Event("member")
+    event.get_group_id = lambda: group_id
+    event.message_obj.raw_message["self_id"] = 20002
+    calls = []
+
+    async def call_action(action, **params):
+        calls.append((action, params))
+        if source == "offline":
+            raise RuntimeError("bot offline")
+        return {"group_id": 10001, "group_name": " 六爻交流 "}
+
+    if source in {"message", "private"}:
+        event.message_obj.group = SimpleNamespace(group_name=" 六爻交流 ")
+    event.bot = SimpleNamespace(call_action=call_action)
+    plugin = _make_enabled_plugin()
+    at = datetime.fromisoformat(AT)
+    case_id, _, _ = asyncio.run(
+        plugin._open_agent_case(
+            event,
+            CastResult((7,) * 6, cast_at=at),
+            intent="career",
+            question=QUESTION,
+            method="手动",
+            cast_at=at,
+            track_agent=False,
+            execution_mode="chart",
+        )
+    )
+    (case,) = plugin._test_store[CASES_KEY]["cases"]
+    assert case["id"] == case_id and case["group_id"] == group_id
+    assert case.get("group_name") == expected
+    assert calls == ([("get_group_info", {"group_id": 10001, "self_id": 20002})] if lookup else [])
