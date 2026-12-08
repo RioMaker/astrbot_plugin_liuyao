@@ -37,7 +37,7 @@ def test_configuration_and_metadata_contract() -> None:
     assert "aiocqhttp" in metadata
     requirements = (ROOT / "requirements.txt").read_text(encoding="utf-8")
     assert "Pillow>=10.0.0" in requirements
-    assert "lunar_python==1.4.8" in requirements
+    assert "lunar_python==1.4.9" in requirements
     font = ROOT / "assets" / "fonts" / "NotoSansCJKsc-Regular.otf"
     font_license = ROOT / "assets" / "fonts" / "LICENSE.txt"
     assert font.stat().st_size > 10_000_000
