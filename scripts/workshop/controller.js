@@ -455,7 +455,7 @@ export function startWorkshop(root, bridge) {
   }));
 
   async function connect() {
-    if (!bridge) throw new Error("请从 AstrBot 管理后台打开「解卦优化」。");
+    if (!bridge) throw new Error("请从 AstrBot 侧栏打开「六爻起卦」，再选择「解卦优化」。");
     await bridge.ready();
     await refresh();
     notice("");

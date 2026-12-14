@@ -108,8 +108,8 @@ function installBridge() {
   };
 }
 
-async function open(t, width = 1200, entry = "optimize") {
-  const root = join(pages, entry);
+async function open(t, width = 1200, openWorkshop = true) {
+  const root = join(pages, "manage");
   const context = await browser.newContext({ viewport: { width, height: 850 } });
   t.after(() => context.close());
   const page = await context.newPage();
@@ -125,7 +125,7 @@ async function open(t, width = 1200, entry = "optimize") {
       contentType: "text/html", headers,
       body: readFileSync(join(root, "index.html"), "utf8").replace("<head>", "<head><script>(" + installBridge.toString() + ")();</script>"),
     });
-    if (["/app.js", "/controller.js", "/workshop-tab.js", "/reading-test.js", "/reading-chat.js", "/case-storage.js", "/style.css"].includes(path)) return route.fulfill({
+    if (["/app.js", "/workshop-tab.js", "/reading-test.js", "/reading-chat.js", "/case-storage.js", "/style.css"].includes(path)) return route.fulfill({
       contentType: path.endsWith(".js") ? "text/javascript" : "text/css", headers,
       body: readFileSync(join(root, path.slice(1)), "utf8"),
     });
@@ -133,13 +133,16 @@ async function open(t, width = 1200, entry = "optimize") {
   });
   await page.goto("http://liuyao.test/");
   const frame = page.frames().find((f) => f.url().endsWith("/index.html"));
-  if (entry === "manage") await frame.getByText("共 0 条记录", { exact: true }).waitFor();
-  else await frame.locator("#composer:not([disabled])").waitFor();
+  await frame.getByText("共 0 条记录", { exact: true }).waitFor();
+  if (openWorkshop) {
+    await frame.locator("#tab-optimize").click();
+    await frame.locator("#composer:not([disabled])").waitFor();
+  }
   return { frame, errors };
 }
 
 test("the fourth management tab shows live rules and preserves drafts and pending approvals", async (t) => {
-  const { frame, errors } = await open(t, 1200, "manage");
+  const { frame, errors } = await open(t, 1200, false);
   await frame.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
   const nav = frame.getByRole("navigation", { name: "管理分类" });
   assert.deepEqual(await nav.getByRole("button").allTextContents(), ["用户管理", "卦例管理", "Token 统计", "解卦优化", "解卦测试", "AI 解卦", "存储占比"]);
@@ -179,7 +182,7 @@ test("the fourth management tab shows live rules and preserves drafts and pendin
 });
 
 test("the workshop tab and its jump to the current logic fit on a phone", async (t) => {
-  const { frame } = await open(t, 360, "manage");
+  const { frame } = await open(t, 360, false);
   const tab = frame.getByRole("button", { name: "解卦优化", exact: true });
   const insideViewport = (element) => {
     const rect = element.getBoundingClientRect();
@@ -246,7 +249,7 @@ test("mobile chat works without cases, validates explicit numbers and can start 
   assert.equal(await frame.locator(".proposal").count(), 2);
   await frame.getByRole("button", { name: "新对话", exact: true }).click();
   await frame.getByRole("button", { name: "开始新对话", exact: true }).click();
-  await frame.locator(".empty").waitFor();
+  await frame.locator("#conversation .empty").waitFor();
   assert.equal(await frame.locator("#rule-text").innerText(), "前文\n原规则\n后文");
   assert.deepEqual(errors, []);
 });
@@ -267,7 +270,7 @@ test("lost chat and approval responses reconcile the saved result without anothe
 });
 
 test("picker combines manual and cross-page selections and sends only those numbers", async (t) => {
-  const { frame, errors } = await open(t, 375, "manage");
+  const { frame, errors } = await open(t, 375, false);
   await frame.getByRole("button", { name: "解卦优化", exact: true }).click();
   await frame.getByLabel("本轮引用卦例库").check();
   await frame.locator("#serials").fill("#45");

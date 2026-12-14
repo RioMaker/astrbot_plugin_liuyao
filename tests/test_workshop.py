@@ -470,8 +470,9 @@ def test_workshop_discovery_and_config():
     manage_title = locale["views"]["manage"]["title"]
     assert locale["pages"]["manage"]["title"] == manage_title
     assert f"display_name: {manage_title}" in metadata
-    assert locale["views"]["optimize"] == locale["pages"]["optimize"]
-    assert (ROOT / "pages/optimize/index.html").is_file()
+    assert set(locale["views"]) == set(locale["pages"]) == {"manage"}
+    assert [f.parent.name for f in ROOT.glob("pages/*/index.html")] == ["manage"]
+    assert 'id="tab-optimize"' in (ROOT / "pages/manage/index.html").read_text(encoding="utf-8")
     assert f'version: "{PLUGIN_VERSION}"' in metadata
 
 
